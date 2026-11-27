@@ -11,6 +11,7 @@ import {
   POOL_SIZE,
   SPEED,
   TURKEY,
+  ZONES,
 } from './config.js';
 
 export const EVENT_HIT = 1;
@@ -46,7 +47,7 @@ function spawn(pool, item) {
   return null;
 }
 
-function obstacleSize(kind) {
+export function obstacleSize(kind) {
   switch (kind) {
     case KIND_OVEN:
       return { width: 80, height: 112 };
@@ -63,10 +64,18 @@ function obstacleSize(kind) {
   }
 }
 
-function obstacleY(kind) {
+export function obstacleY(kind) {
   // Knives fly at head height: a standing turkey is hit, a sliding turkey ducks under.
   if (kind === KIND_KNIFE) return FIELD.groundY - 100;
   return FIELD.groundY - obstacleSize(kind).height;
+}
+
+/** Which zone the turkey is in at this distance (0 farmyard, 1 kitchen, 2 forest). */
+export function zoneIndex(distance) {
+  for (let index = 0; index < ZONES.length; index += 1) {
+    if (distance < ZONES[index].upto) return index;
+  }
+  return ZONES.length - 1;
 }
 
 export function createWorld(random) {
@@ -81,6 +90,13 @@ export function createWorld(random) {
     score: 0,
     lives: LIVES,
     farmerGap: FARMER.gapStart,
+    zone: 0,
+    /** True while the farmer sprints (gap under 200): he gains, corn is the way out. */
+    sprinting: false,
+    /** Seconds left of the SPOTTED! flash when the farmer first closes in. */
+    spottedFlash: 0,
+    /** True on the last life: the next hit lunges twice as far (cornered). */
+    cornered: false,
     speed: SPEED.start,
     over: null,
     invulnerable: 0,
@@ -103,6 +119,10 @@ export function createWorld(random) {
     state.score = 0;
     state.lives = LIVES;
     state.farmerGap = FARMER.gapStart;
+    state.zone = 0;
+    state.sprinting = false;
+    state.spottedFlash = 0;
+    state.cornered = false;
     state.speed = SPEED.start;
     state.over = null;
     state.invulnerable = 0;
@@ -127,7 +147,14 @@ export function createWorld(random) {
   }
 
   function spawnObstacle() {
-    const kind = random.pick(OBSTACLE.kinds);
+    // The kitchen yard throws more ovens and knives than the farmyard does:
+    // the zone's weights pick the kind, so the danger mix visibly changes.
+    const weights = ZONES[state.zone].weights;
+    const bag = [];
+    for (const kind of OBSTACLE.kinds) {
+      for (let n = 0; n < (weights[kind] ?? 1); n += 1) bag.push(kind);
+    }
+    const kind = bag[Math.floor(random.next() * bag.length)];
     const size = obstacleSize(kind);
     spawn(obstacles, {
       kind,
@@ -180,8 +207,14 @@ export function createWorld(random) {
 
   function hit() {
     state.lives -= 1;
-    state.farmerGap -= FARMER.lunge;
+    // Cornered on the last life, the farmer's lunge doubles: one more hit
+    // after that ends the run, so the last life is a real escape, not a buffer.
+    const lunge = state.cornered ? FARMER.lunge * FARMER.corneredLunge : FARMER.lunge;
+    // A lunge that closes the farmer in under 200 px spots the turkey.
+    if (state.farmerGap >= 200 && state.farmerGap - lunge < 200) state.spottedFlash = 1.2;
+    state.farmerGap -= lunge;
     state.invulnerable = 1.5;
+    if (state.lives === 1) state.cornered = true;
     if (state.lives <= 0 || state.farmerGap <= 0) {
       state.over = 'caught';
       return EVENT_HIT | EVENT_OVER;
@@ -198,6 +231,7 @@ export function createWorld(random) {
     state.time += dt;
     const turkey = state.turkey;
     const progress = Math.min(state.distance / GOAL_METRES, 1);
+    state.zone = zoneIndex(state.distance);
     state.speed = Math.min(SPEED.start + state.distance * SPEED.perMetre, SPEED.max);
     const move = state.speed * dt;
     state.distancePx += move;
@@ -224,9 +258,19 @@ export function createWorld(random) {
 
     if (state.invulnerable > 0) state.invulnerable -= dt;
 
-    // The farmer: clean running pulls the turkey ahead; a hit lets him lunge.
+    // The farmer: clean running pulls the turkey ahead; close in, he sprints
+    // to run it down, and only corn buys room back out of the sprint.
     if (!attract && state.over === null) {
-      state.farmerGap = Math.min(state.farmerGap + 10 * dt, FARMER.gapMax);
+      const wasClose = state.farmerGap < 200;
+      if (state.farmerGap < 200) {
+        state.farmerGap = Math.max(state.farmerGap - FARMER.sprintDrain * dt, FARMER.sprintFloor);
+        state.sprinting = true;
+      } else {
+        state.farmerGap = Math.min(state.farmerGap + 10 * dt, FARMER.gapMax);
+        state.sprinting = false;
+      }
+      if (!wasClose && state.farmerGap < 200) state.spottedFlash = 1.2;
+      if (state.spottedFlash > 0) state.spottedFlash -= dt;
     }
 
     // Spawn obstacles, corn and the golden feather.
@@ -295,10 +339,10 @@ export function createWorld(random) {
         item.active = false;
         if (item.kind === KIND_CORN) {
           state.score += PICKUP.cornPoints;
-          state.farmerGap = Math.min(state.farmerGap + 8, FARMER.gapMax);
+          state.farmerGap = Math.min(state.farmerGap + PICKUP.cornGap, FARMER.gapMax);
         } else {
           state.score += PICKUP.featherPoints;
-          state.farmerGap = Math.min(state.farmerGap + 25, FARMER.gapMax);
+          state.farmerGap = Math.min(state.farmerGap + PICKUP.featherGap, FARMER.gapMax);
         }
         events |= EVENT_PICKUP;
       }

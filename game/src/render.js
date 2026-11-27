@@ -1,7 +1,7 @@
 // Every pixel of Turkey Run, drawn on one canvas: the autumn farm at golden hour,
 // the turkey, the farmer on its tail, the ovens and knives, the HUD, and the
 // title / pause / end screens. Nothing here loads a file; all art is canvas shapes.
-import { FIELD, FARMER, GOAL_METRES, PALETTE, FONT } from './config.js';
+import { FIELD, FARMER, GOAL_METRES, PALETTE, FONT, ZONES } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -370,11 +370,12 @@ function drawGate(ctx, x) {
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
 
-  function drawBackground(distancePx, time) {
+  function drawBackground(distancePx, time, zone) {
+    const skyColors = ZONES[zone] ?? ZONES[0];
     const sky = ctx.createLinearGradient(0, 0, 0, FIELD.groundY);
-    sky.addColorStop(0, PALETTE.skyTop);
-    sky.addColorStop(0.55, PALETTE.skyMid);
-    sky.addColorStop(1, PALETTE.skyLow);
+    sky.addColorStop(0, skyColors.skyTop);
+    sky.addColorStop(0.55, skyColors.skyMid);
+    sky.addColorStop(1, skyColors.skyLow);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, FIELD.width, FIELD.groundY);
     // Sun.
@@ -419,6 +420,42 @@ export function createRenderer(canvas) {
     ctx.fill();
     ctx.fillStyle = '#fff6e6';
     ctx.fillRect(barnX + 48, FIELD.groundY - 96, 24, 36);
+    if (zone === 1) {
+      // Kitchen yard: a farmhouse with a smoking chimney beside the barn.
+      const houseX = barnX - 260;
+      ctx.fillStyle = '#e8d9b0';
+      ctx.fillRect(houseX, FIELD.groundY - 110, 130, 50);
+      ctx.fillStyle = '#8e2f24';
+      ctx.beginPath();
+      ctx.moveTo(houseX - 10, FIELD.groundY - 110);
+      ctx.lineTo(houseX + 65, FIELD.groundY - 150);
+      ctx.lineTo(houseX + 140, FIELD.groundY - 110);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#3d3d46';
+      ctx.fillRect(houseX + 96, FIELD.groundY - 168, 18, 30);
+      ctx.fillStyle = 'rgba(230,230,230,0.55)';
+      for (let i = 0; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.arc(houseX + 105 + Math.sin(time * 2 + i) * 6, FIELD.groundY - 178 - i * 14, 6 + i * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (zone === 2) {
+      // Forest edge: pines march in from the right as safety nears.
+      ctx.fillStyle = '#2c4a22';
+      for (let i = 0; i < 3; i += 1) {
+        const px = 1050 - (distancePx * 0.2 % 900) + i * 130;
+        ctx.beginPath();
+        ctx.moveTo(px, FIELD.groundY - 170);
+        ctx.lineTo(px - 42, FIELD.groundY - 70);
+        ctx.lineTo(px + 42, FIELD.groundY - 70);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#5d3a22';
+        ctx.fillRect(px - 5, FIELD.groundY - 70, 10, 70);
+        ctx.fillStyle = '#2c4a22';
+      }
+    }
     // Near hill.
     ctx.fillStyle = PALETTE.hillNear;
     ctx.beginPath();
@@ -484,6 +521,11 @@ export function createRenderer(canvas) {
     ctx.font = 'bold 17px ' + FONT;
     ctx.textAlign = 'center';
     ctx.fillText(Math.floor(state.distance) + ' m / ' + GOAL_METRES + ' m to the forest', barX + barW / 2, 60);
+    // Zone label: the road's stage, so the farmyard-to-kitchen climb reads.
+    ctx.font = 'bold 14px ' + FONT;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = PALETTE.panelEdge;
+    ctx.fillText('◈ ' + ZONES[state.zone].name, barX - 10, 44);
     ctx.font = '20px ' + FONT;
     ctx.fillText('🌲', barX + barW + 16, 44);
     // Lives.
@@ -516,7 +558,9 @@ export function createRenderer(canvas) {
     const panelW = 760;
     const panelH = 380;
     const px = (FIELD.width - panelW) / 2;
-    const py = (FIELD.height - panelH) / 2 - 20;
+    // Raised 30 px so the turkey, the farmer and the ground stay visible
+    // below the panel (v1 hid them behind it on the cover shot).
+    const py = (FIELD.height - panelH) / 2 - 50;
     ctx.fillStyle = PALETTE.panel;
     roundRect(ctx, px, py, panelW, panelH, 18);
     ctx.fill();
@@ -549,7 +593,7 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.scale(scaleX, scaleY);
     ctx.clearRect(0, 0, FIELD.width, FIELD.height);
-    drawBackground(state.distancePx, state.time);
+    drawBackground(state.distancePx, state.time, state.zone);
 
     const gate = world.gateX();
     if (gate !== null) drawGate(ctx, gate);
@@ -572,12 +616,35 @@ export function createRenderer(canvas) {
 
     // The farmer, closing in from the left.
     const farmerX = state.turkey.x - state.farmerGap - 40;
+    if (state.sprinting) {
+      // Speed lines: the sprint reads even in a still screenshot.
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i += 1) {
+        const lineY = FIELD.groundY - 30 - i * 28;
+        ctx.beginPath();
+        ctx.moveTo(farmerX - 10, lineY);
+        ctx.lineTo(farmerX - 58, lineY);
+        ctx.stroke();
+      }
+    }
     drawFarmer(ctx, farmerX, FIELD.groundY, state.turkey.runPhase);
-    if (screen === SCREEN_PLAY && state.farmerGap < 200) {
+    if (screen === SCREEN_PLAY && state.spottedFlash > 0) {
+      ctx.fillStyle = PALETTE.danger;
+      ctx.font = 'bold 34px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ SPOTTED! ⚠', FIELD.width / 2, 150);
+    } else if (screen === SCREEN_PLAY && state.farmerGap < 200) {
       ctx.fillStyle = PALETTE.danger;
       ctx.font = 'bold 26px ' + FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('⚠ THE FARMER IS RIGHT BEHIND YOU! ⚠', FIELD.width / 2, 110);
+      ctx.fillText(
+        state.cornered
+          ? '⚠ CORNERED! ONE MORE HIT AND YOU ARE DINNER! ⚠'
+          : '⚠ THE FARMER IS RIGHT BEHIND YOU! ⚠',
+        FIELD.width / 2,
+        110,
+      );
     }
 
     const turkey = state.turkey;

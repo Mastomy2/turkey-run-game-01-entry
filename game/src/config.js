@@ -27,6 +27,12 @@ export const FARMER = {
   lunge: 95,
   /** Pixels the farmer falls back for every 100 m run clean. */
   driftBack: 6,
+  /** Pixels per second the farmer sprints to close in once he is near. */
+  sprintDrain: 25,
+  /** Closest the sprint alone ever gets; only hits close the last stretch. */
+  sprintFloor: 170,
+  /** Lunge multiplier once the turkey is down to its last life (cornered). */
+  corneredLunge: 2,
 };
 
 export const LIVES = 3;
@@ -47,6 +53,9 @@ export const PICKUP = {
   featherPoints: 50,
   cornInterval: 1.7,
   featherEveryMetres: 260,
+  /** Pixels of breathing room a corn cob buys from the farmer. */
+  cornGap: 15,
+  featherGap: 25,
 };
 
 /** How many obstacles / pickups / particles can exist at once; pools are allocated once, at boot. */
@@ -95,6 +104,36 @@ export const PALETTE = {
   danger: '#ff5a3c',
   safe: '#7ddb6a',
 };
+
+/** The run's three zones: the dangers grow from the farmyard to the kitchen
+ * yard (more ovens and knives) and out to the forest edge. Each zone has its
+ * own sky, so the road visibly changes as the turkey runs. */
+export const ZONES = [
+  {
+    upto: 400,
+    name: 'FARMYARD',
+    skyTop: '#2b1d4e',
+    skyMid: '#b34a2e',
+    skyLow: '#f2a541',
+    weights: { oven: 1, knife: 1, fence: 2, hay: 2, pumpkin: 1 },
+  },
+  {
+    upto: 800,
+    name: 'KITCHEN YARD',
+    skyTop: '#33141f',
+    skyMid: '#8e2f24',
+    skyLow: '#e8722a',
+    weights: { oven: 3, knife: 3, fence: 1, hay: 1, pumpkin: 1 },
+  },
+  {
+    upto: 1200,
+    name: 'FOREST EDGE',
+    skyTop: '#1d2b4e',
+    skyMid: '#4a6b2e',
+    skyLow: '#c9a13c',
+    weights: { oven: 1, knife: 2, fence: 1, hay: 1, pumpkin: 2 },
+  },
+];
 
 export const FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
 
