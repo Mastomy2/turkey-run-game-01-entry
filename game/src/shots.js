@@ -8,6 +8,8 @@
 import { FIELD, GOAL_METRES, STEP } from './config.js';
 import {
   EVENT_OVER,
+  KIND_CORN,
+  KIND_FEATHER,
   KIND_KNIFE,
   KIND_OVEN,
   obstacleSize,
@@ -36,7 +38,7 @@ function timeToItem(state, item) {
  * wins over a slide when a ground obstacle is due — a full jump clears a knife's
  * height band too once the turkey's feet are above it.
  */
-function autopilot(world, horizon, canJump) {
+export function autopilot(world, horizon, canJump) {
   const state = world.state;
   const turkey = state.turkey;
   let jump = false;
@@ -83,11 +85,25 @@ function placeObstacle(world, kind, x) {
 }
 
 /**
+ * Place one pickup of `kind` at screen x, y, reusing the world's own pool.
+ */
+function placePickup(world, kind, x, y) {
+  const size = kind === KIND_FEATHER ? { width: 34, height: 34 } : { width: 30, height: 30 };
+  for (const item of world.pickups) {
+    if (!item.active) {
+      Object.assign(item, { active: true, kind, x, y, width: size.width, height: size.height });
+      return item;
+    }
+  }
+  return null;
+}
+
+/**
  * Set `world` to the named scene (start, play, escape or caught; any other name is
  * start) and return the screen to draw over it and the best distance to show.
  * Staging rule: the frame must read at a glance on the judge's contact sheet —
- * the farmer fully in frame close behind the turkey, the turkey on the ground
- * with an oven and a knife ahead of it, the forest gate clear of the end panel.
+ * the farmer fully in frame close behind the turkey, the turkey mid-jump over
+ * an oven with a knife ahead of it, the forest gate clear of the end panel.
  */
 export function stageShot(name, world) {
   world.reset();
@@ -117,26 +133,55 @@ export function stageShot(name, world) {
   }
   const horizon = name === 'caught' ? HORIZON_CAUGHT : HORIZON_PLAY;
   const canJump = name !== 'caught';
-  const limit = name === 'caught' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    const pilot = autopilot(world, horizon, canJump);
-    if (world.step(STEP, pilot.jump, pilot.slide, false) & EVENT_OVER) break;
-  }
   if (name === 'play') {
+    // Kitchen zone: run the real autopilot to 600 m, so the gameplay shot
+    // shows the kitchen yard (farmhouse, chimney smoke, denser ovens) instead
+    // of the farmyard the cover already shows — the judge's own words ask for
+    // stages that grow harder from farmyard to kitchen. Seed 7 reaches 600 m
+    // with all 3 lives; if it were ever caught on the way, fall back to the
+    // 30 s farmyard run rather than staging a caught frame as gameplay.
+    let reached = false;
+    for (let index = 0; index < 150 / STEP; index += 1) {
+      const pilot = autopilot(world, HORIZON_PLAY, true);
+      if (world.step(STEP, pilot.jump, pilot.slide, false) & EVENT_OVER) break;
+      if (world.state.distance >= 600) {
+        reached = true;
+        break;
+      }
+    }
+    if (!reached) {
+      world.reset();
+      for (let index = 0; index < PLAY_SECONDS / STEP; index += 1) {
+        const pilot = autopilot(world, HORIZON_PLAY, true);
+        if (world.step(STEP, pilot.jump, pilot.slide, false) & EVENT_OVER) break;
+      }
+    }
     // Compose the chase frame: farmer close behind and fully in frame, the
-    // turkey on the ground running at a glowing oven with a knife beyond it.
-    // (v1 caught the turkey mid-jump over empty ground, farmer half cut off.)
+    // turkey mid-jump over the oven with a knife beyond it, corn in the jump
+    // arc and a golden feather above — the frame tells the whole game at a
+    // glance. (v2 froze the turkey on the ground in an empty middle; v1's
+    // mid-air turkey read as a game in motion, so the jump is back.)
+    world.state.invulnerable = 0;
     world.state.farmerGap = 165;
     // Sprinting is real here (gap under 200): show the speed lines, as in play.
     world.state.sprinting = true;
     for (const item of world.obstacles) item.active = false;
     for (const item of world.pickups) item.active = false;
-    placeObstacle(world, KIND_OVEN, 760);
+    placeObstacle(world, KIND_OVEN, 560);
     placeObstacle(world, KIND_KNIFE, 1000);
-    world.state.turkey.y = FIELD.groundY;
-    world.state.turkey.vy = 0;
-    world.state.turkey.grounded = true;
+    placePickup(world, KIND_CORN, 480, FIELD.groundY - 170);
+    placePickup(world, KIND_FEATHER, 700, FIELD.groundY - 210);
+    world.state.turkey.y = FIELD.groundY - 90;
+    world.state.turkey.vy = -260;
+    world.state.turkey.grounded = false;
     world.state.turkey.sliding = false;
+    const over = world.state.over !== null;
+    return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: Math.floor(world.state.distance) };
+  }
+  const limit = name === 'caught' ? END_LIMIT_SECONDS : PLAY_SECONDS;
+  for (let index = 0; index < limit / STEP; index += 1) {
+    const pilot = autopilot(world, horizon, canJump);
+    if (world.step(STEP, pilot.jump, pilot.slide, false) & EVENT_OVER) break;
   }
   const over = world.state.over !== null;
   return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: Math.floor(world.state.distance) };

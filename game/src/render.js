@@ -556,7 +556,10 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(20, 10, 6, 0.38)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     const panelW = 760;
-    const panelH = 380;
+    // End screens (3 lines) use a shorter panel so the scene behind it — the
+    // forest gate, the turkey, the farmer — stays visible (v2's tall panel hid
+    // the gate arch and the turkey behind it). The title (5 lines) keeps 380.
+    const panelH = lines.length >= 5 ? 380 : 300;
     const px = (FIELD.width - panelW) / 2;
     // Raised 30 px so the turkey, the farmer and the ground stay visible
     // below the panel (v1 hid them behind it on the cover shot).
