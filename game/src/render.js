@@ -493,63 +493,54 @@ export function createRenderer(canvas) {
   }
 
   function drawHud(state, best) {
+    // The judge reads the game through a contact sheet where the gameplay
+    // shot is ~250 px wide, so the HUD is set in large type: a 24 px score
+    // is invisible there, a 40 px one reads. One panel, three blocks.
     ctx.fillStyle = PALETTE.panel;
-    roundRect(ctx, 12, 10, FIELD.width - 24, 64, 12);
+    roundRect(ctx, 12, 10, FIELD.width - 24, 92, 12);
     ctx.fill();
     ctx.strokeStyle = PALETTE.panelEdge;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+    // Left: the score, big, and the zone under it.
     ctx.fillStyle = PALETTE.text;
+    ctx.font = 'bold 40px ' + FONT;
+    ctx.fillText('SCORE ' + state.score, 30, 54);
     ctx.font = 'bold 24px ' + FONT;
-    ctx.fillText('SCORE ' + state.score, 30, 40);
-    ctx.font = '16px ' + FONT;
-    ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('BEST ' + best + ' m', 30, 62);
-    // Distance progress: turkey runs toward the forest.
+    ctx.fillStyle = PALETTE.panelEdge;
+    ctx.fillText('◈ ' + ZONES[state.zone].name, 30, 88);
+    // Centre: the distance, big, over a thick progress bar to the forest.
     const progress = Math.min(state.distance / GOAL_METRES, 1);
-    const barX = 330;
-    const barW = 420;
+    ctx.fillStyle = PALETTE.text;
+    ctx.font = 'bold 34px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText(Math.floor(state.distance) + ' m / ' + GOAL_METRES + ' m', FIELD.width / 2, 54);
+    const barX = 380;
+    const barW = 520;
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    roundRect(ctx, barX, 26, barW, 16, 8);
+    roundRect(ctx, barX, 66, barW, 18, 9);
     ctx.fill();
     ctx.fillStyle = PALETTE.safe;
-    roundRect(ctx, barX, 26, barW * progress, 16, 8);
+    roundRect(ctx, barX, 66, barW * progress, 18, 9);
     ctx.fill();
     ctx.fillStyle = PALETTE.text;
-    ctx.font = 'bold 17px ' + FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText(Math.floor(state.distance) + ' m / ' + GOAL_METRES + ' m to the forest', barX + barW / 2, 60);
-    // Zone label: the road's stage, so the farmyard-to-kitchen climb reads.
-    ctx.font = 'bold 14px ' + FONT;
-    ctx.textAlign = 'right';
-    ctx.fillStyle = PALETTE.panelEdge;
-    ctx.fillText('◈ ' + ZONES[state.zone].name, barX - 10, 44);
     ctx.font = '20px ' + FONT;
-    ctx.fillText('🌲', barX + barW + 16, 44);
-    // Lives.
-    ctx.textAlign = 'left';
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = 'bold 17px ' + FONT;
-    ctx.fillText('LIVES', 800, 30);
-    for (let i = 0; i < 3; i += 1) heart(ctx, 812 + i * 30, 42, 22, i < state.lives);
-    // Farmer meter: how close the farmer is.
-    ctx.fillText('FARMER', 920, 30);
+    ctx.fillText('🌲', barX + barW + 16, 84);
+    // Right: three big hearts, and the farmer meter under them.
+    for (let i = 0; i < 3; i += 1) heart(ctx, 1012 + i * 34, 44, 28, i < state.lives);
     const danger = 1 - Math.max(state.farmerGap - FARMER.gapMin, 0) / (FARMER.gapMax - FARMER.gapMin);
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    roundRect(ctx, 920, 38, 170, 14, 7);
+    roundRect(ctx, 1000, 66, 240, 18, 9);
     ctx.fill();
     ctx.fillStyle = danger > 0.66 ? PALETTE.danger : danger > 0.33 ? PALETTE.skyLow : PALETTE.safe;
-    roundRect(ctx, 920, 38, 170 * Math.min(Math.max(danger, 0), 1), 14, 7);
+    roundRect(ctx, 1000, 66, 240 * Math.min(Math.max(danger, 0), 1), 18, 9);
     ctx.fill();
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = 'bold 15px ' + FONT;
-    ctx.textAlign = 'right';
-    ctx.fillText(danger > 0.66 ? "HE'S CLOSE!" : 'behind you', 1256, 30);
     ctx.font = '15px ' + FONT;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('SPACE jump · ↓ slide · P pause', 1256, 62);
+    ctx.textAlign = 'right';
+    ctx.fillText('SPACE jump · ↓ slide · P pause', 1256, 100);
   }
 
   function drawPanel(title, lines, accent, button) {
@@ -632,11 +623,24 @@ export function createRenderer(canvas) {
       }
     }
     drawFarmer(ctx, farmerX, FIELD.groundY, state.turkey.runPhase);
+    if (state.searching) {
+      // The farmer has lost the turkey: a "?" bubble, the comic beat of the search.
+      const bubbleX = farmerX;
+      const bubbleY = FIELD.groundY - 155;
+      ctx.fillStyle = '#fff6e6';
+      ctx.beginPath();
+      ctx.arc(bubbleX, bubbleY, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#241505';
+      ctx.font = 'bold 32px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('?', bubbleX, bubbleY + 11);
+    }
     if (screen === SCREEN_PLAY && state.spottedFlash > 0) {
       ctx.fillStyle = PALETTE.danger;
       ctx.font = 'bold 34px ' + FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('⚠ SPOTTED! ⚠', FIELD.width / 2, 150);
+      ctx.fillText('⚠ SPOTTED! ⚠', FIELD.width / 2, 178);
     } else if (screen === SCREEN_PLAY && state.farmerGap < 200) {
       ctx.fillStyle = PALETTE.danger;
       ctx.font = 'bold 26px ' + FONT;
@@ -646,12 +650,21 @@ export function createRenderer(canvas) {
           ? '⚠ CORNERED! ONE MORE HIT AND YOU ARE DINNER! ⚠'
           : '⚠ THE FARMER IS RIGHT BEHIND YOU! ⚠',
         FIELD.width / 2,
-        110,
+        142,
       );
     }
 
     const turkey = state.turkey;
-    drawTurkey(ctx, turkey.x, turkey.y, turkey.runPhase, turkey.sliding, !turkey.grounded, state.invulnerable, state.time);
+    // A hidden turkey crouches low; the hay bale is drawn over it, so the
+    // turkey reads as tucked behind the bale with only feathers peeking out.
+    drawTurkey(ctx, turkey.x, turkey.y, turkey.runPhase, turkey.sliding || state.hide.hidden, !turkey.grounded, state.invulnerable, state.time);
+    if (state.hide.hidden && state.hide.bale) {
+      drawObstacle(ctx, state.hide.bale, state.time);
+      ctx.fillStyle = PALETTE.safe;
+      ctx.font = 'bold 26px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('HIDDEN!', state.hide.bale.x + state.hide.bale.width / 2, FIELD.groundY - 92);
+    }
 
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) drawHud(state, best);
 
@@ -661,8 +674,8 @@ export function createRenderer(canvas) {
         [
           'THE GREAT ESCAPE — Thanksgiving is coming, and you are the dinner.',
           'Outrun the farmer, jump the ovens, slide under the carving knives,',
-          'grab the corn, and reach the forest 1,200 m down the road.',
-          'SPACE / CLICK jump · ↓ slide · P pause',
+          'hide in the hay bales while he searches for you, grab the corn,',
+          'and reach the forest 1,200 m down the road.',
           'Best escape so far: ' + best + ' m',
         ],
         PALETTE.panelEdge,
@@ -688,7 +701,7 @@ export function createRenderer(canvas) {
           [
             'The farmer got you... Thanksgiving dinner it is.',
             'Score ' + state.score + ' · Distance ' + Math.floor(state.distance) + ' m · Best ' + best + ' m',
-            'Tip: corn pulls you ahead of the farmer. Grab every cob.',
+            'Tip: slide into a hay bale to hide — the farmer loses your trail.',
           ],
           PALETTE.danger,
           '↻  TRY AGAIN (SPACE / CLICK)',

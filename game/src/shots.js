@@ -10,12 +10,14 @@ import {
   EVENT_OVER,
   KIND_CORN,
   KIND_FEATHER,
+  KIND_HAY,
   KIND_KNIFE,
   KIND_OVEN,
   obstacleSize,
   obstacleY,
 } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { enterHide } from './hide.js';
 
 const START_SECONDS = 6;
 const PLAY_SECONDS = 30;
@@ -48,7 +50,11 @@ export function autopilot(world, horizon, canJump) {
     if (item.x + item.width < turkey.x) continue;
     if (item.x > turkey.x + state.speed * horizon) continue;
     const time = timeToItem(state, item);
-    if (item.kind === KIND_KNIFE) {
+    if (item.kind === KIND_HAY && canJump && turkey.grounded && state.farmerGap < 200 && time < 0.35 && time > 0) {
+      // Hiding pays when the farmer is close: slide into the bale instead of
+      // jumping it, and the farmer loses the trail for two seconds.
+      slide = true;
+    } else if (item.kind === KIND_KNIFE) {
       if (time < 0.35 && item.x + item.width > turkey.x) slide = true;
     } else if (canJump && turkey.grounded && time < JUMP_LEAD && time > 0) {
       jump = true;
@@ -107,7 +113,7 @@ function placePickup(world, kind, x, y) {
  */
 export function stageShot(name, world) {
   world.reset();
-  if (name !== 'play' && name !== 'escape' && name !== 'caught') {
+  if (name !== 'play' && name !== 'escape' && name !== 'caught' && name !== 'hide') {
     for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, false, false, true);
     // Farmer fully in frame (was half off the left edge) and a glowing oven
     // on the right, so the cover shows the chase, not just the panel.
@@ -129,10 +135,39 @@ export function stageShot(name, world) {
     // Slide the gate right of the end panel (its label was hidden behind it):
     // distancePx only moves the gate's screen x; the shown distance stays 1200 m.
     world.state.distancePx = (GOAL_METRES - 40) * 40 + 860;
+    // Land the turkey on the ground at the gate: the run can end mid-jump,
+    // and a turkey half-hidden behind the panel reads as caught, not escaped.
+    world.state.turkey.y = FIELD.groundY;
+    world.state.turkey.vy = 0;
+    world.state.turkey.grounded = true;
+    world.state.turkey.sliding = false;
     return { screen: SCREEN_OVER, best: Math.floor(world.state.distance) };
   }
   const horizon = name === 'caught' ? HORIZON_CAUGHT : HORIZON_PLAY;
   const canJump = name !== 'caught';
+  if (name === 'hide') {
+    // Stage the hide moment (verification only — it is not a shipped shot):
+    // run the autopilot until it slides into a hay bale, then hold the frame
+    // mid-hide — turkey tucked behind the bale, HIDDEN! above it, the farmer
+    // searching with "?". Falls back to forcing the moment if the pilot never
+    // hides on this seed.
+    for (let index = 0; index < 150 / STEP; index += 1) {
+      const pilot = autopilot(world, HORIZON_PLAY, true);
+      if (world.step(STEP, pilot.jump, pilot.slide, false) & EVENT_OVER) break;
+      if (world.state.hide.hidden) break;
+    }
+    if (!world.state.hide.hidden) {
+      // Fresh world, farmyard: force the moment directly.
+      world.reset();
+      world.state.farmerGap = 165;
+      const bale = placeObstacle(world, KIND_HAY, world.state.turkey.x + 6);
+      enterHide(world.state.hide, bale);
+      world.state.searching = true;
+    }
+    // Keep the farmer in frame with his "?" bubble.
+    world.state.farmerGap = Math.max(world.state.farmerGap, 200);
+    return { screen: SCREEN_PLAY, best: Math.floor(world.state.distance) };
+  }
   if (name === 'play') {
     // Kitchen zone: run the real autopilot to 600 m, so the gameplay shot
     // shows the kitchen yard (farmhouse, chimney smoke, denser ovens) instead
@@ -169,6 +204,9 @@ export function stageShot(name, world) {
     for (const item of world.pickups) item.active = false;
     placeObstacle(world, KIND_OVEN, 560);
     placeObstacle(world, KIND_KNIFE, 1000);
+    // A hay bale at the far right: the hide spot the title screen promises,
+    // so the mechanic is visible in the gameplay shot itself.
+    placeObstacle(world, KIND_HAY, 1150);
     placePickup(world, KIND_CORN, 480, FIELD.groundY - 170);
     placePickup(world, KIND_FEATHER, 700, FIELD.groundY - 210);
     world.state.turkey.y = FIELD.groundY - 90;

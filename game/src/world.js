@@ -5,14 +5,17 @@ import {
   FARMER,
   FIELD,
   GOAL_METRES,
+  HIDE,
   LIVES,
   OBSTACLE,
   PICKUP,
   POOL_SIZE,
+  SEARCH,
   SPEED,
   TURKEY,
   ZONES,
 } from './config.js';
+import { createHide, enterHide, exitHide, updateHide } from './hide.js';
 
 export const EVENT_HIT = 1;
 export const EVENT_PICKUP = 2;
@@ -97,6 +100,13 @@ export function createWorld(random) {
     spottedFlash: 0,
     /** True on the last life: the next hit lunges twice as far (cornered). */
     cornered: false,
+    /** The hide state (see hide.js): sliding into a hay bale ducks the turkey
+     * behind it while the farmer loses the trail. */
+    hide: createHide(),
+    /** True while the farmer has lost the turkey and is looking for it. */
+    searching: false,
+    /** Seconds left of a search (see SEARCH); 0 when the farmer is not searching. */
+    searchTimer: 0,
     speed: SPEED.start,
     over: null,
     invulnerable: 0,
@@ -123,6 +133,9 @@ export function createWorld(random) {
     state.sprinting = false;
     state.spottedFlash = 0;
     state.cornered = false;
+    state.hide = createHide();
+    state.searching = false;
+    state.searchTimer = 0;
     state.speed = SPEED.start;
     state.over = null;
     state.invulnerable = 0;
@@ -229,6 +242,30 @@ export function createWorld(random) {
    */
   function step(dt, jump, slide, attract) {
     state.time += dt;
+    // Jumping out of a hide ends it at once, with a second of grace and the
+    // same room the timer exit gives — the farmer was looking the wrong way.
+    if (jump && state.hide.hidden && !attract) {
+      exitHide(state.hide);
+      state.searching = false;
+      state.farmerGap = Math.min(state.farmerGap + HIDE.exitGapBonus, FARMER.gapMax);
+      state.invulnerable = 1.0;
+    }
+    // While hidden the world waits: the turkey ducks behind the bale while
+    // the farmer walks up to it, searching ("?"), instead of running the
+    // turkey down. No distance, no spawns, no hits until the turkey slips out.
+    if (state.hide.hidden && !attract) {
+      state.searching = true;
+      state.sprinting = false;
+      if (state.spottedFlash > 0) state.spottedFlash -= dt;
+      state.farmerGap = Math.max(state.farmerGap - HIDE.approachPerSecond * dt, HIDE.approachFloor);
+      if (state.hide.bale) state.hide.bale.x = state.turkey.x + 6;
+      if (!updateHide(state.hide, dt)) {
+        state.searching = false;
+        state.farmerGap = Math.min(state.farmerGap + HIDE.exitGapBonus, FARMER.gapMax);
+        state.invulnerable = 1.0;
+      }
+      return 0;
+    }
     const turkey = state.turkey;
     const progress = Math.min(state.distance / GOAL_METRES, 1);
     state.zone = zoneIndex(state.distance);
@@ -259,15 +296,28 @@ export function createWorld(random) {
     if (state.invulnerable > 0) state.invulnerable -= dt;
 
     // The farmer: clean running pulls the turkey ahead; close in, he sprints
-    // to run it down, and only corn buys room back out of the sprint.
+    // to run it down, and only corn buys room back out of the sprint. Pull
+    // far ahead and he loses the trail: he stops to search for the turkey,
+    // walking toward it with a "?" while the sprint pressure is off, then
+    // drifts back as the turkey pulls away again.
     if (!attract && state.over === null) {
       const wasClose = state.farmerGap < 200;
-      if (state.farmerGap < 200) {
+      if (state.searchTimer > 0) {
+        state.searchTimer -= dt;
+        state.searching = true;
+        state.sprinting = false;
+        state.farmerGap = Math.max(state.farmerGap - SEARCH.approachPerSecond * dt, 200);
+        if (state.searchTimer <= 0) state.searching = false;
+      } else if (state.farmerGap < 200) {
         state.farmerGap = Math.max(state.farmerGap - FARMER.sprintDrain * dt, FARMER.sprintFloor);
         state.sprinting = true;
       } else {
         state.farmerGap = Math.min(state.farmerGap + 10 * dt, FARMER.gapMax);
         state.sprinting = false;
+        if (state.farmerGap >= SEARCH.gapThreshold) {
+          state.searchTimer = SEARCH.duration;
+          state.searching = true;
+        }
       }
       if (!wasClose && state.farmerGap < 200) state.spottedFlash = 1.2;
       if (state.spottedFlash > 0) state.spottedFlash -= dt;
@@ -318,7 +368,17 @@ export function createWorld(random) {
         item.x + item.width - 10 > box.x &&
         item.y + 6 < box.y + box.height &&
         item.y + item.height - 4 > box.y;
-      if (overlap) events |= hit();
+      if (overlap) {
+        // Sliding into a hay bale hides the turkey behind it instead of a hit:
+        // the farmer loses the trail and searches for it.
+        if (item.kind === KIND_HAY && turkey.sliding && turkey.grounded && !state.hide.hidden) {
+          enterHide(state.hide, item);
+          item.passed = true;
+          state.searching = true;
+        } else {
+          events |= hit();
+        }
+      }
     }
 
     for (const item of pickups) {

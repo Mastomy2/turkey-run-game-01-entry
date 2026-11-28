@@ -58,6 +58,31 @@ export const PICKUP = {
   featherGap: 25,
 };
 
+/** Searching: when the turkey pulls far ahead, the farmer loses the trail
+ * and stops to look for it — then sprints to catch up. */
+export const SEARCH = {
+  /** Gap (px) past which the farmer loses the trail and starts searching. */
+  gapThreshold: 300,
+  /** Seconds a search lasts. */
+  duration: 2,
+  /** Pixels per second the farmer walks toward the turkey while searching. */
+  approachPerSecond: 30,
+};
+
+/** Hiding: slide into a hay bale and the turkey ducks behind it while the
+ * farmer loses the trail — the third escape skill beside jumping and sliding. */
+export const HIDE = {
+  /** Seconds a hide lasts before the turkey slips out on its own. */
+  duration: 2,
+  /** While the turkey hides, the farmer walks up to the bale looking for it:
+   * pixels per second he closes in, down to this gap. */
+  approachPerSecond: 40,
+  approachFloor: 150,
+  /** Pixels of room the turkey gains on slipping out — the farmer was looking
+   * the wrong way. */
+  exitGapBonus: 30,
+};
+
 /** How many obstacles / pickups / particles can exist at once; pools are allocated once, at boot. */
 export const POOL_SIZE = 96;
 
